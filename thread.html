@@ -1,0 +1,144 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+ <meta charset="utf-8" />
+ <meta name="viewport" content="width=device-width,initial-scale=1" />
+ <title>スレッド</title>
+ <style>
+ body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial;max-width:900px;margin:0 auto;padding:16px}
+ header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+ .post{border:1px solid #ddd;padding:12px;margin-bottom:10px;border-radius:6px}
+ .post h3{margin:6px0;font-size:1rem}
+ .meta{color:#666;font-size:.9rem}
+ form{border:1px solid #eee;padding:12px;border-radius:6px;background:#fafafa}
+ label{display:block;margin-top:8px}
+ textarea{width:100%;min-height:120px;margin-top:8px}
+ input[type="text"]{width:100%}
+ button{margin-top:8px;padding:8px12px}
+ .poster{font-weight:600;color:#2b6cb0;margin-right:8px}
+ nav a, nav button { margin-left:8px }
+ </style>
+</head>
+<body>
+ <header>
+ <h1 id="thread-title">スレッド</h1>
+ <nav id="header-nav">
+ <!-- header links populated by JS -->
+ </nav>
+ </header>
+
+ <main>
+ <section aria-labelledby="thread-heading">
+ <h2 id="thread-heading">投稿</h2>
+ <div id="posts-container">
+ <!-- 投稿がここに入る -->
+ </div>
+ </section>
+
+ <section aria-labelledby="reply-heading" style="margin-top:18px;">
+ <h2 id="reply-heading">投稿する</h2>
+ <form id="reply-form">
+ <label>本文<textarea name="body" required placeholder="本文を入力"></textarea></label>
+ <button type="submit">投稿</button>
+ <span id="reply-msg" style="margin-left:8px;color:#a00"></span>
+ </form>
+ </section>
+ </main>
+
+ <script>
+ const params = new URLSearchParams(location.search);
+ const threadId = params.get('id');
+ // URLSearchParams already decodes percent-encoding
+ const threadTitle = params.get('title') || 'スレッド';
+ document.getElementById('thread-title').textContent = threadTitle;
+ document.title = threadTitle + ' - 掲示板';
+
+ const headerNav = document.getElementById('header-nav');
+ async function refreshHeader() {
+ try {
+ const res = await fetch('/api/me');
+ if (!res.ok) throw new Error('me failed');
+ const me = await res.json();
+ headerNav.innerHTML = '';
+ if (me) {
+ const settings = document.createElement('a'); settings.href = 'settings.html'; settings.textContent = '設定'; headerNav.appendChild(settings);
+ const logoutBtn = document.createElement('button'); logoutBtn.textContent = 'ログアウト';
+ logoutBtn.addEventListener('click', async () => {
+ try { const r = await fetch('/api/logout', { method: 'POST' }); if (!r.ok) throw new Error('logout failed'); alert('ログアウトしました'); location.href = 'index.html'; } catch (e) { alert('ログアウトに失敗しました'); }
+ });
+ headerNav.appendChild(logoutBtn);
+ } else {
+ const loginLink = document.createElement('a'); loginLink.href = 'login.html'; loginLink.textContent = 'ログイン'; headerNav.appendChild(loginLink);
+ }
+ } catch (e) { console.error(e); }
+ }
+
+ const postsContainer = document.getElementById('posts-container');
+ const replyForm = document.getElementById('reply-form');
+ const replyMsg = document.getElementById('reply-msg');
+
+ function renderPost(p, index) {
+ const div = document.createElement('div');
+ div.className = 'post';
+ // Format: if posterName present -> "Name (ID:xxx) (投稿者)", otherwise "ID:xxx (投稿者)"
+ const posterLabel = p.posterName ? `${escapeHtml(p.posterName)} (ID:${escapeHtml(p.posterId || 'anon')}) (投稿者)` : `ID:${escapeHtml(p.posterId || 'anon')} (投稿者)`;
+ div.innerHTML = `
+ <h3>No.${index} <span class="meta">作成: ${new Date(p.createdAt).toLocaleString()}</span></h3>
+ <div><span class="poster">${posterLabel}</span><span class="meta">${new Date(p.createdAt).toLocaleString()}</span></div>
+ <p>${escapeHtml(p.body)}</p>
+ `;
+ return div;
+ }
+
+ function escapeHtml(s) {
+ return String(s)
+ .replace(/&/g, '&amp;')
+ .replace(/</g, '&lt;')
+ .replace(/>/g, '&gt;')
+ .replace(/"/g, '&quot;')
+ .replace(/'/g, '&#39;');
+ }
+
+ async function loadThread() {
+ if (!threadId) { postsContainer.textContent = 'スレッドが見つかりません。'; return; }
+ try {
+ const res = await fetch(`/api/threads/${encodeURIComponent(threadId)}`);
+ if (!res.ok) throw new Error('ロード失敗');
+ const t = await res.json();
+ postsContainer.innerHTML = '';
+ if (Array.isArray(t.posts) && t.posts.length >0) {
+ // 投稿は送信された順（古い順）で表示し、先頭がNo.1になるようにする
+ t.posts.forEach((p, i) => postsContainer.appendChild(renderPost(p, i +1)));
+ } else {
+ postsContainer.textContent = '投稿はまだありません。';
+ }
+ } catch (e) { postsContainer.textContent = 'スレッドの読み込みに失敗しました。'; console.error(e); }
+ }
+
+ replyForm.addEventListener('submit', async (ev) => {
+ ev.preventDefault();
+ replyMsg.textContent = '';
+ const formData = new FormData(replyForm);
+ const body = String(formData.get('body') || '').trim();
+ if (!body) { replyMsg.textContent = '本文は必須です。'; return; }
+ try {
+ const res = await fetch(`/api/threads/${encodeURIComponent(threadId)}/posts`, {
+ method: 'POST', headers: {'Content-Type':'application/json'},
+ body: JSON.stringify({ body })
+ });
+ if (!res.ok) {
+ const err = await res.text();
+ throw new Error(err || '投稿失敗');
+ }
+ // Reload to show posterName if server set it
+ await loadThread();
+ replyForm.reset();
+ } catch (e) { console.error(e); replyMsg.textContent = '投稿に失敗しました。'; }
+ });
+
+ // init
+ refreshHeader();
+ loadThread();
+ </script>
+</body>
+</html>

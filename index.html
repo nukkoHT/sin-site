@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+ <meta charset="utf-8" />
+ <meta name="viewport" content="width=device-width,initial-scale=1" />
+ <title>掲示板 - トップ</title>
+ <style>
+ body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial;max-width:900px;margin:0 auto;padding:16px}
+ header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+ .thread{border:1px solid #ddd;padding:12px;margin-bottom:10px;border-radius:6px}
+ .thread h2{margin:006px0;font-size:1.1rem}
+ .meta{color:#666;font-size:.9rem}
+ form{border:1px solid #eee;padding:12px;border-radius:6px;background:#fafafa}
+ label{display:block;margin-top:8px}
+ textarea{width:100%;min-height:120px;margin-top:8px}
+ input[type="text"]{width:100%}
+ button{margin-top:8px;padding:8px12px}
+ .creator{font-weight:600;color:#2b6cb0;margin-left:8px}
+ nav a, nav button { margin-left:8px }
+ </style>
+</head>
+<body>
+ <header>
+ <h1>簡易掲示板</h1>
+ <nav id="header-nav">
+ <!-- static fallback -->
+ <a href="login.html">ログイン</a>
+ </nav>
+ </header>
+
+ <main>
+ <section aria-labelledby="new-thread-heading">
+ <h2 id="new-thread-heading">新規スレッド作成</h2>
+ <form id="new-thread-form" action="#" method="post">
+ <label>
+ タイトル
+ <input type="text" name="title" required placeholder="タイトルを入力" />
+ </label>
+ <label>
+ 本文
+ <textarea name="body" required placeholder="本文を入力"></textarea>
+ </label>
+ <button type="submit">作成</button>
+ <span id="form-msg" style="margin-left:8px;color:#a00"></span>
+ </form>
+ </section>
+
+ <section aria-labelledby="threads-heading" style="margin-top:18px;">
+ <h2 id="threads-heading">スレッド一覧</h2>
+ <div id="threads-container">
+ <!-- スレッドがここに入る -->
+ </div>
+ </section>
+ </main>
+
+ <footer style="margin-top:24px;color:#777;font-size:.9rem;">
+ &copy; 掲示板サンプル
+ </footer>
+
+ <script>
+ const form = document.getElementById('new-thread-form');
+ const msg = document.getElementById('form-msg');
+ const threadsContainer = document.getElementById('threads-container');
+ const headerNav = document.getElementById('header-nav');
+
+ async function refreshHeader() {
+ // Always include a link back to home when not already on index
+ headerNav.innerHTML = '';
+ const isIndex = location.pathname.endsWith('index.html') || location.pathname === '/' || location.pathname.endsWith('/');
+ if (!isIndex) {
+ const home = document.createElement('a');
+ home.href = 'index.html';
+ home.textContent = '一覧に戻る';
+ headerNav.appendChild(home);
+ }
+ // default: show login link (will be replaced if logged in)
+ const defaultLogin = document.createElement('a');
+ defaultLogin.href = 'login.html';
+ defaultLogin.textContent = 'ログイン';
+ headerNav.appendChild(defaultLogin);
+
+ try {
+ const res = await fetch('/api/me', { credentials: 'include' });
+ if (!res.ok) return; // keep defaults
+ const me = await res.json();
+ // if logged in, replace login link with settings and logout
+ if (me) {
+ headerNav.innerHTML = '';
+ if (!isIndex) {
+ const home = document.createElement('a'); home.href = 'index.html'; home.textContent = '一覧に戻る'; headerNav.appendChild(home);
+ }
+ const settings = document.createElement('a');
+ settings.href = 'settings.html';
+ settings.textContent = '設定';
+ headerNav.appendChild(settings);
+ const logoutBtn = document.createElement('button');
+ logoutBtn.textContent = 'ログアウト';
+ logoutBtn.addEventListener('click', async () => {
+ try {
+ const r = await fetch('/api/logout', { method: 'POST', credentials: 'include' });
+ if (!r.ok) throw new Error('logout failed');
+ alert('ログアウトしました');
+ location.href = 'index.html';
+ } catch (e) {
+ alert('ログアウトに失敗しました');
+ }
+ });
+ headerNav.appendChild(logoutBtn);
+ }
+ } catch (e) {
+ console.error('refreshHeader error', e);
+ // leave default links
+ }
+ }
+
+ function renderThread(t) {
+ const article = document.createElement('article');
+ article.className = 'thread';
+ article.dataset.threadId = t.id;
+ const href = `thread.html?id=${encodeURIComponent(t.id)}&title=${encodeURIComponent(t.title)}`;
+ // show creator name and ID when available, otherwise only ID
+ const creatorDisplay = t.creatorName ? `${escapeHtml(t.creatorName)} (ID:${escapeHtml(t.creatorId || 'anon')})` : `ID:${escapeHtml(t.creatorId || 'anon')}`;
+ article.innerHTML = `
+ <h2><a href="${href}">${escapeHtml(t.title)}</a></h2>
+ <div class="meta">投稿: ${t.postsCount ??0}件 • 作成: ${new Date(t.createdAt).toLocaleString()} <span class="creator">${creatorDisplay}</span></div>
+ <p>${escapeHtml(t.body).slice(0,200)}</p>
+ `;
+ return article;
+ }
+
+ function escapeHtml(s) {
+ return String(s)
+ .replace(/&/g, '&amp;')
+ .replace(/</g, '&lt;')
+ .replace(/>/g, '&gt;')
+ .replace(/"/g, '&quot;')
+ .replace(/'/g, '&#39;');
+ }
+
+ async function loadThreads() {
+ try {
+ const res = await fetch('/api/threads');
+ if (!res.ok) throw new Error('ロード失敗');
+ const arr = await res.json();
+ threadsContainer.innerHTML = '';
+ if (!Array.isArray(arr) || arr.length ===0) threadsContainer.textContent = 'スレッドはまだありません。';
+ else {
+ arr.forEach(t => threadsContainer.appendChild(renderThread(t)));
+ }
+ } catch (e) {
+ threadsContainer.textContent = 'スレッドの読み込みに失敗しました。';
+ console.error(e);
+ }
+ }
+
+ form.addEventListener('submit', async (ev) => {
+ ev.preventDefault();
+ msg.textContent = '';
+ const btn = form.querySelector('button[type="submit"]');
+ const formData = new FormData(form);
+ const title = String(formData.get('title') || '').trim();
+ const body = String(formData.get('body') || '').trim();
+ if (!title || !body) {
+ msg.textContent = 'タイトルと本文は必須です。';
+ return;
+ }
+ btn.disabled = true;
+ try {
+ const res = await fetch('/api/threads', {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ title, body })
+ });
+ if (!res.ok) {
+ const error = await res.text();
+ throw new Error(error || '作成失敗');
+ }
+ const created = await res.json();
+ threadsContainer.prepend(renderThread(created));
+ form.reset();
+ } catch (e) {
+ console.error(e);
+ msg.textContent = 'スレッドの作成に失敗しました。';
+ } finally {
+ btn.disabled = false;
+ }
+ });
+
+ // init
+ refreshHeader();
+ loadThreads();
+ </script>
+</body>
+</html>

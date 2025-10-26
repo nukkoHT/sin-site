@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+ <meta charset="utf-8" />
+ <meta name="viewport" content="width=device-width,initial-scale=1" />
+ <title>ログイン</title>
+ <style>
+ body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial;max-width:600px;margin:40px auto;padding:16px}
+ form{border:1px solid #eee;padding:16px;border-radius:6px;background:#fafafa}
+ label{display:block;margin-top:8px}
+ input{width:100%;padding:8px;margin-top:6px}
+ button{margin-top:12px;padding:8px12px}
+ .link{margin-top:12px;display:block}
+ .error{color:#a00;margin-top:8px}
+ </style>
+</head>
+<body>
+ <h1>ログイン</h1>
+ <form id="login-form">
+ <label>アカウントID
+ <input type="text" name="id" required maxlength="15" pattern="[A-Za-z0-9]+" placeholder="英数字、15文字以内" />
+ </label>
+ <label>パスワード
+ <input type="password" name="password" required pattern="[A-Za-z0-9]+" placeholder="英数字のみ" />
+ </label>
+ <button type="submit">ログイン</button>
+ <div class="error" id="err"></div>
+ </form>
+ <a class="link" href="register.html">新規登録</a>
+ <a class="link" href="index.html">戻る</a>
+
+ <script>
+ const form = document.getElementById('login-form');
+ const err = document.getElementById('err');
+ form.addEventListener('submit', async (ev) => {
+ ev.preventDefault();
+ err.textContent = '';
+ const fd = new FormData(form);
+ const id = String(fd.get('id') || '').trim();
+ const password = String(fd.get('password') || '').trim();
+ if (!/^[A-Za-z0-9]+$/.test(id) || id.length >15) { err.textContent = 'IDは英数字で15文字以内です'; return; }
+ if (!/^[A-Za-z0-9]+$/.test(password)) { err.textContent = 'パスワードは英数字のみです'; return; }
+ try {
+ const res = await fetch('/api/login', {
+ method: 'POST', headers: { 'Content-Type': 'application/json' },
+ credentials: 'include',
+ body: JSON.stringify({ id, password })
+ });
+ if (!res.ok) {
+ const text = await res.text();
+ throw new Error(text || 'ログイン失敗');
+ }
+ // on success redirect to index
+ location.href = 'index.html';
+ } catch (e) {
+ console.error(e);
+ err.textContent = e.message || 'ログインに失敗しました';
+ }
+ });
+ </script>
+</body>
+</html>
